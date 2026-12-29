@@ -1,0 +1,111 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '47 4 * * 1'   # wöchentlich, damit das Image gegen neue Lücken geprüft wird
+  workflow_dispatch:
+
+# Neue Änderungen an einem Pull Request brechen den alten Lauf ab, Läufe auf main nie.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  pruefen:
+    name: Tests und Architekturregeln
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      # "bash gradlew", weil unter Windows das Ausführungsrecht verloren gehen kann
+      - name: Bauen, testen, Dokumentation mit dem Code vergleichen
+        run: bash gradlew build dokuPruefen
+      - name: Testberichte sichern
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: testberichte
+          path: build/reports/
+          if-no-files-found: ignore
+
+  dokumentation:
+    name: PDF erzeugen
+    needs: pruefen
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: PDF erzeugen
+        run: bash gradlew dokuPdf
+      - name: Dokumentation sichern
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: architekturdokumentation
+          path: |
+            docs/*.html
+            docs/*.pdf
+
+  container:
+    name: Container prüfen und veröffentlichen
+    needs: pruefen
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Anwendung mit PostgreSQL starten
+        run: docker compose up --build --detach --wait --wait-timeout 180
+      - name: Rauchtest von der Bestellung bis zur Sperrung
+        run: bash scripts/rauchtest.sh
+      - name: Ausgabe der Container bei Fehler
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Stückliste des Images erstellen
+        run: |
+          bash scripts/werkzeug-laden.sh syft
+          .werkzeuge/syft docker:digitale-bahnkarte:lokal -o cyclonedx-json=stueckliste.json
+      - name: Stückliste sichern
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stueckliste
+          path: stueckliste.json
+      - name: Bekannte Lücken suchen, kritische mit verfügbarem Update stoppen den Lauf
+        run: |
+          bash scripts/werkzeug-laden.sh grype
+          .werkzeuge/grype sbom:stueckliste.json --only-fixed --fail-on critical
+      # Veröffentlicht wird genau das Image, das Rauchtest und Sicherheitsprüfung bestanden hat
+      - name: Image in die GitHub Container Registry laden
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ziel="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for tag in "$GITHUB_SHA" latest; do
+            docker tag digitale-bahnkarte:lokal "$ziel:$tag"
+            docker push "$ziel:$tag"
+          done

@@ -1,0 +1,36 @@
+# Alles starten:      docker compose up --build
+# Nur die Datenbank:  docker compose up -d postgres
+# Zugangsdaten nur für die lokale Entwicklung
+name: digitale-bahnkarte
+
+services:
+  app:
+    build: .
+    image: digitale-bahnkarte:lokal
+    environment:
+      SPRING_PROFILES_ACTIVE: postgres
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/bahnkarte
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: bahnkarte
+      POSTGRES_USER: bahnkarte
+      POSTGRES_PASSWORD: bahnkarte
+   # ports:
+    #  - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-daten:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bahnkarte -d bahnkarte"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-daten:

@@ -1,0 +1,8 @@
+# Feste Benutzer für die Tests, unabhängig von src/main/resources/demo-benutzer.yml
+bahnkarte:
+  demo:
+    benutzer:
+      - {name: anna, passwort: "demo", rolle: KUNDE}
+      - {name: ben, passwort: "demo", rolle: KUNDE}
+      - {name: service, passwort: "demo", rolle: SERVICE}
+      - {name: zugpersonal, passwort: "demo", rolle: ZUGPERSONAL}

@@ -1,0 +1,8 @@
+# Standardregeln, ausgenommen nur die öffentlichen Demo-Zugänge aus README und Rauchtest
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Demo-Benutzer mit dem Passwort demo"
+regexTarget = "match"
+regexes = ['''(anna|ben|service|zugpersonal|\$benutzer):demo["\s]*$''']

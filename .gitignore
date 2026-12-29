@@ -1,0 +1,9 @@
+build/
+# Eigene Benutzer und Passwörter, Vorlage ist demo-benutzer.beispiel.yml
+/src/main/resources/demo-benutzer.yml
+.env
+.werkzeuge/
+.gradle/
+.idea/
+*.iml
+.vscode/

@@ -1,0 +1,21 @@
+# Vorlage und Rückfallwert: gilt, solange es keine eigene demo-benutzer.yml gibt, etwa auf GitHub.
+# Diese Datei wird hochgeladen. Hier nichts Vertrauliches eintragen.
+# Eigene Benutzer: Datei als demo-benutzer.yml in denselben Ordner kopieren und dort ändern.
+#
+# rolle:    KUNDE, SERVICE oder ZUGPERSONAL. Ein Tippfehler verhindert den Start.
+# passwort: Klartext oder verschlüsselt, zum Beispiel "{bcrypt}$2a$10$..."
+bahnkarte:
+  demo:
+    benutzer:
+      - name: anna
+        passwort: "demo"
+        rolle: KUNDE
+      - name: ben
+        passwort: "demo"
+        rolle: KUNDE
+      - name: service
+        passwort: "demo"
+        rolle: SERVICE
+      - name: zugpersonal
+        passwort: "demo"
+        rolle: ZUGPERSONAL

@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Digitale Bahnkarte</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--ink:#1c2630;--mut:#54616e;--pet:#0b5563;--gelb:#f5c02c;--li:#d5dce1;--fl:#f3f6f7;--gut:#1d6b3a;--rot:#a3261d}
+*{box-sizing:border-box}
+body{margin:0;font:17px/1.55 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif;color:var(--ink);background:#fff}
+header{background:var(--pet);color:#fff;border-bottom:8px solid var(--gelb);padding:32px 20px}
+.kopf,main{max-width:760px;margin:auto}
+h1{margin:0 0 6px;font-size:32px;line-height:1.2}header p{margin:0;color:#dbeaed}
+.kopf{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
+header button{background:#fff;color:var(--pet);border-color:#fff}
+#anmeldung{max-width:380px}#anmeldung form{display:grid}#anmeldung label{flex:none}
+main{padding:8px 20px 60px}
+section{padding:26px 0;border-bottom:1px solid var(--li)}
+h2{margin:0 0 4px;font-size:22px}section>p{margin:0 0 14px;color:var(--mut)}
+form,.zeile{display:flex;flex-wrap:wrap;gap:14px;align-items:end}
+label{display:grid;gap:4px;font-weight:600;font-size:15px;flex:1 1 200px}
+input,select,textarea{font:inherit;font-weight:400;padding:10px;border:1px solid #98a5af;border-radius:6px;background:#fff;color:inherit;width:100%}
+textarea{font:13px/1.4 ui-monospace,Consolas,monospace;min-height:96px;overflow-wrap:anywhere}
+button{font:inherit;font-weight:600;padding:10px 18px;border-radius:6px;border:1px solid var(--pet);background:var(--pet);color:#fff;cursor:pointer}
+button.zweit{background:#fff;color:var(--pet)}
+button:disabled{background:#e7ecef;border-color:#c3ccd2;color:#697682;cursor:not-allowed}
+:focus-visible{outline:3px solid var(--gelb);outline-offset:2px}
+.ergebnis{margin-top:16px;padding:12px 16px;border-radius:8px;background:var(--fl);overflow-wrap:anywhere}
+.ergebnis:empty{display:none}
+.ergebnis b{display:block}.gut b{color:var(--gut)}.schlecht b{color:var(--rot)}
+img{display:block;width:240px;height:240px;margin-top:16px;border:1px solid var(--li);border-radius:8px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><div class="kopf">
+<div><h1>Digitale Bahnkarte</h1><p id="wer">Bitte melden Sie sich an.</p></div>
+<button id="abmelden" hidden>Abmelden</button>
+</div></header>
+<main>
+<section id="anmeldung">
+<h2>Anmelden</h2>
+<form id="login" style="margin-top:14px">
+<label>Benutzername<input id="benutzer" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+<label>Passwort<input id="passwort" type="password" autocomplete="current-password" required></label>
+<button>Anmelden</button>
+</form>
+<div class="ergebnis" id="e0" role="status"></div>
+</section>
+
+<section data-rolle="KUNDE" hidden>
+<h2>Karte bestellen</h2>
+<p>Die Zahlung ist simuliert. Wählen Sie aus, wie sie ausgehen soll.</p>
+<form id="bestellen">
+<label>Name<input id="inhaber" maxlength="100" autocomplete="off" required></label>
+<label>Karte<select id="typ"><option value="BASIS_25">Basis 25, 59,90 €</option><option value="KOMFORT_50">Komfort 50, 229,00 €</option></select></label>
+<label>Zahlung<select id="zahlung"><option value="tok_ok">wird angenommen</option><option value="tok_abgelehnt">wird abgelehnt</option><option value="tok_timeout">Zahlungsdienst antwortet nicht</option></select></label>
+<button>Karte bestellen</button>
+</form>
+<div class="ergebnis" id="e1" role="status"></div>
+</section>
+
+<section data-rolle="KUNDE" hidden>
+<h2>Karte vorzeigen</h2>
+<p>Nach einer Bestellung ist die Nummer schon ausgefüllt.</p>
+<form id="vorzeigen">
+<label>Kartennummer<input id="nummerKunde" autocomplete="off" spellcheck="false" placeholder="RB-…" required></label>
+<button>QR-Code anzeigen</button>
+</form>
+<img id="qr" alt="QR-Code der Bahnkarte" hidden>
+<div class="ergebnis" id="e2" role="status"></div>
+</section>
+
+<section data-rolle="ZUGPERSONAL" hidden>
+<h2>Karte kontrollieren</h2>
+<p>Der zuletzt vorgezeigte Code wird übernommen, solange die Seite offen bleibt.</p>
+<form id="pruefen">
+<label style="flex-basis:100%">Inhalt des QR-Codes<textarea id="code" spellcheck="false" required></textarea></label>
+<button>Kontrollieren</button>
+<button id="faelschen" type="button" class="zweit">Code fälschen</button>
+</form>
+<div class="ergebnis" id="e3" role="status"></div>
+</section>
+
+<section data-rolle="SERVICE" hidden>
+<h2>Karte sperren</h2>
+<p>Eine Sperrung lässt sich nicht rückgängig machen.</p>
+<form id="sperren">
+<label>Kartennummer<input id="nummerService" autocomplete="off" spellcheck="false" placeholder="RB-…" required></label>
+<button>Karte sperren</button>
+</form>
+<div class="ergebnis" id="e4" role="status"></div>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let zugang = null;       // nur im Arbeitsspeicher: Neuladen der Seite meldet ab
+let echterCode = '';
+let schluessel = null;   // bleibt nach einem Timeout gleich, damit nicht doppelt abgebucht wird
+
+const URTEILE = {
+  GUELTIG: 'Gültig',
+  GESPERRT: 'Gesperrt',
+  UNGUELTIGER_CODE: 'Fälschung oder unlesbarer Code',
+  CODE_VERALTET: 'Code ist älter als 24 Stunden',
+  AUSSERHALB_GUELTIGKEIT: 'Karte ist heute nicht gültig'
+};
+const ROLLEN = {KUNDE: 'Reisende', ZUGPERSONAL: 'Zugpersonal', SERVICE: 'Kundenservice'};
+
+function zeige(id, titel, text = '', gut = true) {
+  const kopf = document.createElement('b');
+  kopf.textContent = titel;
+  $(id).className = 'ergebnis ' + (gut ? 'gut' : 'schlecht');
+  $(id).replaceChildren(kopf, text);
+}
+
+function anfrage(pfad, optionen = {}) {
+  return fetch(pfad, {
+    ...optionen,
+    credentials: 'omit',
+    headers: {
+      Authorization: zugang,
+      'X-Requested-With': 'XMLHttpRequest',   // verhindert das Anmeldefenster des Browsers
+      ...(optionen.body ? {'Content-Type': 'application/json'} : {}),
+      ...optionen.headers
+    }
+  });
+}
+
+async function fehlertext(antwort) {
+  if (antwort.status === 401) return 'Bitte neu anmelden.';
+  if (antwort.status === 403) return 'Ihre Rolle darf das nicht.';
+  try {
+    return (await antwort.json()).detail || 'Status ' + antwort.status;
+  } catch {
+    return 'Status ' + antwort.status;
+  }
+}
+
+function beiAbsenden(formular, ergebnis, aktion) {
+  $(formular).addEventListener('submit', async ereignis => {
+    ereignis.preventDefault();
+    const knopf = $(formular).querySelector('button');
+    knopf.disabled = true;
+    try {
+      await aktion();
+    } catch {
+      zeige(ergebnis, 'Server nicht erreichbar', 'Läuft die Anwendung noch?', false);
+    } finally {
+      knopf.disabled = false;
+    }
+  });
+}
+
+function ansicht(ich) {
+  $('anmeldung').hidden = !!ich;
+  $('abmelden').hidden = !ich;
+  $('wer').textContent = ich
+    ? 'Angemeldet: ' + ich.name + ' (' + ich.rollen.map(r => ROLLEN[r] || r).join(', ') + ')'
+    : 'Bitte melden Sie sich an.';
+  for (const bereich of document.querySelectorAll('[data-rolle]')) {
+    bereich.hidden = !ich || !ich.rollen.includes(bereich.dataset.rolle);
+  }
+  for (const id of ['e0', 'e1', 'e2', 'e3', 'e4']) $(id).replaceChildren();
+  $('qr').hidden = true;
+  $('inhaber').value = '';
+  schluessel = null;
+  $('passwort').value = '';
+}
+
+beiAbsenden('login', 'e0', async () => {
+  const bytes = new TextEncoder().encode($('benutzer').value.trim() + ':' + $('passwort').value);
+  zugang = 'Basic ' + btoa(String.fromCharCode(...bytes));
+  const antwort = await anfrage('/api/ich');
+  if (antwort.ok) {
+    ansicht(await antwort.json());
+    return;
+  }
+  zugang = null;
+  $('passwort').value = '';
+  zeige('e0', 'Anmeldung nicht möglich', antwort.status === 401
+    ? 'Benutzername oder Passwort ist falsch.' : await fehlertext(antwort), false);
+});
+
+$('abmelden').addEventListener('click', () => {
+  zugang = null;
+  ansicht(null);
+  $('benutzer').value = '';
+  $('benutzer').focus();
+});
+
+beiAbsenden('bestellen', 'e1', async () => {
+  schluessel ??= '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, z =>
+    (+z ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +z / 4).toString(16));
+  const antwort = await anfrage('/api/karten', {
+    method: 'POST',
+    headers: {'Idempotency-Key': schluessel},
+    body: JSON.stringify({
+      inhaber: $('inhaber').value.trim(),
+      email: 'reisende@example.org',
+      typ: $('typ').value,
+      gueltigAb: new Date().toLocaleDateString('sv-SE', {timeZone: 'Europe/Berlin'}),
+      zahlungstoken: $('zahlung').value
+    })
+  });
+  if (antwort.status === 503) {
+    zeige('e1', 'Zahlung ungeklärt', 'Wählen Sie „wird angenommen“ und bestellen Sie erneut. Dieselbe Bestellung wird fortgesetzt.', false);
+    return;
+  }
+  schluessel = null;
+  if (antwort.status === 402) {
+    zeige('e1', 'Zahlung abgelehnt', 'Es wurde keine Karte aktiviert.', false);
+    return;
+  }
+  if (!antwort.ok) {
+    zeige('e1', 'Bestellung nicht möglich', await fehlertext(antwort), false);
+    return;
+  }
+  const karte = await antwort.json();
+  $('nummerKunde').value = $('nummerService').value = karte.kartennummer;
+  $('qr').hidden = true;
+  $('e2').replaceChildren();
+  zeige('e1', 'Karte ist aktiv', karte.kartennummer + ', ' + karte.rabattProzent + ' % Rabatt, gültig bis '
+    + karte.gueltigBis.split('-').reverse().join('.'));
+});
+
+beiAbsenden('vorzeigen', 'e2', async () => {
+  const pfad = '/api/karten/' + encodeURIComponent($('nummerKunde').value.trim()) + '/kontrollcode';
+  $('qr').hidden = true;
+  const text = await anfrage(pfad);
+  if (!text.ok) {
+    zeige('e2', 'Kein Code verfügbar', await fehlertext(text), false);
+    return;
+  }
+  const {code, gueltigBis} = await text.json();
+  const bild = await anfrage(pfad + '.png');
+  URL.revokeObjectURL($('qr').src);
+  $('qr').src = URL.createObjectURL(await bild.blob());
+  $('qr').hidden = false;
+  $('code').value = echterCode = code;
+  zeige('e2', 'Code ist bereit', 'Er funktioniert auch ohne Netz bis '
+    + new Date(gueltigBis).toLocaleString('de-DE', {dateStyle: 'short', timeStyle: 'short'}) + ' Uhr.');
+});
+
+beiAbsenden('pruefen', 'e3', async () => {
+  const antwort = await anfrage('/api/kontrolle', {
+    method: 'POST', body: JSON.stringify({code: $('code').value.trim()})
+  });
+  if (!antwort.ok) {
+    zeige('e3', 'Kontrolle nicht möglich', await fehlertext(antwort), false);
+    return;
+  }
+  const {urteil, inhaber} = await antwort.json();
+  zeige('e3', URTEILE[urteil] || urteil, inhaber ? 'Bitte mit dem Ausweis vergleichen: ' + inhaber : '', urteil === 'GUELTIG');
+});
+
+// Tauscht ein Zeichen im signierten Inhalt aus. Die Signatur passt dann nicht mehr.
+$('faelschen').addEventListener('click', () => {
+  if (echterCode && $('code').value !== echterCode) {
+    $('code').value = echterCode;
+    $('faelschen').textContent = 'Code fälschen';
+    zeige('e3', 'Echter Code ist zurück', 'Jetzt kontrollieren.');
+    return;
+  }
+  const code = $('code').value;
+  if (code.length < 30) {
+    zeige('e3', 'Kein Code vorhanden', 'Zuerst als Reisende anmelden und die Karte vorzeigen.', false);
+    return;
+  }
+  echterCode = code;
+  $('code').value = code.slice(0, 20) + (code[20] === 'A' ? 'B' : 'A') + code.slice(21);
+  $('faelschen').textContent = 'Echten Code wiederherstellen';
+  zeige('e3', 'Code wurde verändert', 'Jetzt kontrollieren.', false);
+});
+
+beiAbsenden('sperren', 'e4', async () => {
+  const antwort = await anfrage('/api/karten/' + encodeURIComponent($('nummerService').value.trim()) + '/sperrung', {method: 'POST'});
+  if (antwort.ok) {
+    zeige('e4', 'Karte ist gesperrt', 'Die nächste Kontrolle zeigt das sofort.');
+  } else {
+    zeige('e4', 'Sperren nicht möglich', await fehlertext(antwort), false);
+  }
+});
+</script>
+</body>
+</html>

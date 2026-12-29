@@ -1,0 +1,6 @@
+# PostgreSQL aus compose.yml. Im Container überschreibt compose.yml die Adresse.
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/bahnkarte
+    username: bahnkarte
+    password: bahnkarte

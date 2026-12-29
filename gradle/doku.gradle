@@ -1,0 +1,97 @@
+import java.util.concurrent.TimeUnit
+
+def docs = layout.projectDirectory.dir('docs').asFile
+def dokuHtml = new File(docs, 'index.html')
+// HTML-Quelle und daraus erzeugte PDF
+def dokumente = [
+        (dokuHtml)                             : new File(docs, 'Architekturdokumentation.pdf'),
+        (new File(docs, 'devops-devsecops.html')): new File(docs, 'DevOps-DevSecOps-Handbuch.pdf'),
+        (new File(docs, 'claude-zusammenspiel.html')): new File(docs, 'Claude-Zusammenspiel.pdf')
+]
+// Pflichtthemen eines Architekten. Jedes muss in mindestens einem <section data-thema="..."> vorkommen.
+def pflichtthemen = ['anforderungen', 'stil', 'verteilt', 'betrieb', 'sicherheit', 'dokumentation', 'fuehrung']
+def projektordner = layout.projectDirectory.asFile
+def quellen = files(
+        fileTree('src') { include '**/*.java', '**/*.yml', '**/*.sql' },
+        fileTree('.github') { include '**/*.yml' },
+        fileTree('scripts'),
+        fileTree('.claude') { include '**/*.md' },
+        'gradle/doku.gradle'
+)
+
+tasks.register('dokuPruefen') {
+    group = 'dokumentation'
+    description = 'Prüft Pflichtthemen, interne Links und ob in <code> genannte Namen im Code vorkommen.'
+    inputs.files(dokumente.keySet())
+    inputs.files(quellen)
+    doLast {
+        def code = quellen.files.collect { it.getText('UTF-8') }.join('\n')
+        def fehler = []
+
+        def themen = (dokuHtml.getText('UTF-8') =~ /data-thema="([^"]+)"/).collect { it[1].split(' ') as List }.flatten() as Set
+        (pflichtthemen - themen).each { fehler << "Pflichtthema ohne Kapitel: $it" }
+
+        dokumente.keySet().each { datei ->
+            def html = datei.getText('UTF-8')
+            def ids = (html =~ /\sid="([^"]+)"/).collect { it[1] } as Set
+            (html =~ /href="#([^"]+)"/).collect { it[1] }.findAll { !(it in ids) }
+                    .each { fehler << "${datei.name}: Link ohne Ziel: #$it" }
+
+            // Nur einzelne Bezeichner, keine Pfade oder HTTP-Aufrufe
+            (html =~ /<code>(\w+)<\/code>/).collect { it[1] }.unique()
+                    .findAll { !(code =~ /\b${it}\b/).find() && !new File(projektordner, it).exists() }
+                    .each { fehler << "${datei.name}: Nicht im Code gefunden: $it" }
+        }
+
+        if (fehler) {
+            throw new GradleException('Dokumentation passt nicht zum Projekt:\n - ' + fehler.join('\n - '))
+        }
+        logger.lifecycle('Dokumentation geprüft: Themen, Links und Namen stimmen.')
+    }
+}
+
+tasks.register('dokuPdf') {
+    group = 'dokumentation'
+    description = 'Erzeugt aus den HTML-Dateien unter docs die PDF-Fassungen.'
+    dependsOn 'dokuPruefen'
+    inputs.files(dokumente.keySet())
+    outputs.files(dokumente.values())
+    doLast {
+        def browser = findeBrowser()
+        // Eigenes Profil: Sonst übergibt ein bereits offener Browser den Auftrag und druckt nicht.
+        def profil = new File(temporaryDir, 'profil')
+        dokumente.each { html, pdf ->
+            pdf.delete()
+            def prozess = new ProcessBuilder(browser, '--headless=new', '--disable-gpu', '--no-first-run',
+                    "--user-data-dir=${profil.absolutePath}", '--no-pdf-header-footer',
+                    '--generate-pdf-document-outline', "--print-to-pdf=${pdf.absolutePath}",
+                    html.toURI().toASCIIString())
+                    .redirectErrorStream(true)
+                    .redirectOutput(new File(temporaryDir, 'browser.log'))
+                    .start()
+            if (!prozess.waitFor(90, TimeUnit.SECONDS)) {
+                prozess.destroyForcibly()
+                throw new GradleException('Der Browser hat nicht rechtzeitig geantwortet.')
+            }
+            if (!pdf.exists() || pdf.length() == 0) {
+                throw new GradleException("Keine PDF erzeugt. Details: ${temporaryDir}/browser.log")
+            }
+            logger.lifecycle("PDF erzeugt: ${pdf}")
+        }
+    }
+}
+
+String findeBrowser() {
+    def kandidaten = [System.getenv('CHROME_PATH')]
+    ['ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA'].collect { System.getenv(it) }.findAll().each {
+        kandidaten << "$it/Microsoft/Edge/Application/msedge.exe" << "$it/Google/Chrome/Application/chrome.exe"
+    }
+    kandidaten << '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+    kandidaten << '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'
+    ['google-chrome', 'chromium', 'chromium-browser', 'microsoft-edge'].each { kandidaten << "/usr/bin/$it" }
+    def treffer = kandidaten.find { it && new File(it).isFile() }
+    if (!treffer) {
+        throw new GradleException('Kein Browser gefunden. Bitte CHROME_PATH auf Chrome, Edge oder Chromium setzen.')
+    }
+    return treffer
+}
