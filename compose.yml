@@ -17,7 +17,7 @@ services:
         condition: service_healthy
 
   postgres:
-    image: postgres:17
+    image: postgres:19
     environment:
       POSTGRES_DB: bahnkarte
       POSTGRES_USER: bahnkarte
