@@ -1,5 +1,5 @@
 # Stufe 1: bauen und testen. Schlägt ein Test fehl, entsteht kein Image.
-FROM eclipse-temurin:21-jdk AS build
+FROM eclipse-temurin:25-jdk AS build
 WORKDIR /projekt
 COPY gradlew settings.gradle build.gradle ./
 COPY gradle gradle
@@ -9,7 +9,7 @@ COPY src src
 RUN --mount=type=cache,target=/root/.gradle ./gradlew build --no-daemon
 
 # Stufe 2: nur Laufzeit, ohne Quellcode und Werkzeuge
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 WORKDIR /app
 RUN useradd --system --no-create-home bahnkarte
 COPY --from=build /projekt/build/libs/bahnkarte.jar bahnkarte.jar
